@@ -36,6 +36,13 @@ The Express server listens on `PORT` (default `8080`) and exposes `GET /api/heal
 
 Open the deployed app URL in Chrome/Edge on Android or Windows and choose **Install app** / **Add to Home screen**.
 
+## Live Web Hosting (GitHub Pages — Free)
+
+The workflow `.github/workflows/deploy-pages.yml` builds and publishes the offline-ready PWA to GitHub Pages whenever changes land on `main` (or when run manually via **workflow_dispatch**):
+
+- **Live URL:** `https://siflanfreelance-netizen.github.io/explora-tech-erp/`
+- **One-time GitHub setup (if not already enabled):** Open **Settings → Pages** and set **Source** to **GitHub Actions**.
+
 ## Build Android APK (GitHub Actions & Capacitor)
 
 The workflow `.github/workflows/build-apk.yml` automatically:

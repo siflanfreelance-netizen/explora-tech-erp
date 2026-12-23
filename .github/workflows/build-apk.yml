@@ -69,17 +69,21 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Publish Direct APK to GitHub Release (v1.0.0)
+      - name: Publish Direct APK to GitHub Release (v1.1.0)
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk Explora-Tech-ERP.apk
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 Explora-Tech-ERP.apk --clobber
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 Explora-Tech-ERP.apk --clobber
           else
-            gh release create v1.0.0 Explora-Tech-ERP.apk \
+            gh release create v1.1.0 Explora-Tech-ERP.apk \
               --target main \
-              --title "Explora Tech ERP v1.0.0 (Android APK)" \
-              --notes "Direct 1-tap Android APK installer for Explora Tech ERP (Colombo, Sri Lanka — LKR, Non-VAT, offline-ready)."
+              --latest \
+              --title "Explora Tech ERP v1.1.0 (Sales Invoice & PDF Upgrade)" \
+              --notes "Includes simplified Sales Invoice screen, smart WhatsApp & Email auto-send, Partial/Paid/Unpaid tracking, and standalone offline A4 PDF export."
+          fi
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 Explora-Tech-ERP.apk --clobber || true
           fi

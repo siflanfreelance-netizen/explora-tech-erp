@@ -135,10 +135,10 @@ export const createInitialState = () => {
       },
     ],
     customers: [
-      { id: 'c-walkin', name: 'Walk-in Customer', phone: '' },
-      { id: 'c-kasun', name: 'Kasun Perera', phone: '+94772345678' },
-      { id: 'c-nimali', name: 'Nimali Fernando', phone: '+94719876543' },
-      { id: 'c-ruwan', name: 'Ruwan Silva', phone: '+94764451122' },
+      { id: 'c-walkin', name: 'Walk-in Customer', phone: '', email: '' },
+      { id: 'c-kasun', name: 'Kasun Perera', phone: '+94772345678', email: 'kasun.perera@gmail.com' },
+      { id: 'c-nimali', name: 'Nimali Fernando', phone: '+94719876543', email: 'nimali.f@gmail.com' },
+      { id: 'c-ruwan', name: 'Ruwan Silva', phone: '+94764451122', email: '' },
     ],
     suppliers: [
       { id: 's-lanka', name: 'Lanka Tech Distributors', phone: '+94112345678', contact: 'Roshan Jayawardena' },
@@ -151,6 +151,7 @@ export const createInitialState = () => {
         customerId: 'c-nimali',
         customerName: 'Nimali Fernando',
         customerPhone: '+94719876543',
+        customerEmail: 'nimali.f@gmail.com',
         items: [
           {
             productId: 'p-gan65',
@@ -177,6 +178,7 @@ export const createInitialState = () => {
         customerId: 'c-kasun',
         customerName: 'Kasun Perera',
         customerPhone: '+94772345678',
+        customerEmail: 'kasun.perera@gmail.com',
         items: [
           {
             productId: 'p-anc02',
@@ -357,13 +359,21 @@ export const loadStoredState = () => {
 
 export const normalizeState = (candidate) => {
   const fallback = createInitialState();
+  const defaultEmailMap = Object.fromEntries(fallback.customers.map((c) => [c.id, c.email || '']));
+  const rawCustomers = Array.isArray(candidate.customers) ? candidate.customers : fallback.customers;
+  const customers = rawCustomers.map((c) => ({
+    ...c,
+    phone: c.phone || '',
+    email: c.email !== undefined && c.email !== null ? String(c.email) : defaultEmailMap[c.id] || '',
+  }));
+
   return {
     ...fallback,
     ...candidate,
     version: 2,
     business: { ...fallback.business, ...(candidate.business || {}) },
     products: Array.isArray(candidate.products) ? candidate.products : fallback.products,
-    customers: Array.isArray(candidate.customers) ? candidate.customers : fallback.customers,
+    customers,
     suppliers: Array.isArray(candidate.suppliers) ? candidate.suppliers : fallback.suppliers,
     sales: Array.isArray(candidate.sales) ? candidate.sales : [],
     quotations: Array.isArray(candidate.quotations) ? candidate.quotations : [],

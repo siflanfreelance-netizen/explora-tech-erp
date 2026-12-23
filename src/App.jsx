@@ -69,14 +69,29 @@ export default function App() {
     showToast(`Signed in as ${nextRole}`);
   };
 
-  const handleAddCustomer = ({ name, phone }) => {
+  const handleAddCustomer = ({ name, phone = '', email = '' }) => {
     const newId = `c-${Date.now()}`;
     setData((prev) => ({
       ...prev,
-      customers: [...prev.customers, { id: newId, name, phone }],
+      customers: [...prev.customers, { id: newId, name, phone, email }],
     }));
     showToast(`Customer "${name}" added`);
     return newId;
+  };
+
+  const handleUpdateCustomerContact = (customerId, { phone, email }) => {
+    setData((prev) => ({
+      ...prev,
+      customers: prev.customers.map((c) =>
+        c.id === customerId
+          ? {
+              ...c,
+              phone: phone !== undefined ? phone : c.phone || '',
+              email: email !== undefined ? email : c.email || '',
+            }
+          : c
+      ),
+    }));
   };
 
   const handleAddSupplier = ({ name, phone, contact }) => {
@@ -89,56 +104,91 @@ export default function App() {
     return newId;
   };
 
-  const handleCompleteSale = ({ items, subtotal, discount, total, customer, paymentMethod, quoteId }) => {
+  const handleCompleteSale = ({
+    items,
+    subtotal,
+    discount,
+    total,
+    customer,
+    paymentMethod,
+    paymentStatus,
+    amountPaidInput,
+    quoteId,
+    fromSalesInvoice = false,
+  }) => {
     try {
       for (const item of items) {
+        if (!item.productId) continue; // Custom non-inventory line item
         const stockItem = data.products.find((p) => p.id === item.productId);
         if (!stockItem || stockItem.stock < item.qty) {
           showToast(`Insufficient stock for ${item.name}`, 'error');
-          return false;
+          return null;
         }
       }
 
       const invoiceNo = `INV-${data.counters.invoice}`;
       const today = getTodayISO();
+      const roundedTotal = round2(total);
       const totalCost = round2(
         items.reduce((sum, item) => {
+          if (!item.productId) return sum;
           const prod = data.products.find((p) => p.id === item.productId);
           return sum + (Number(prod?.cost ?? item.cost) || 0) * item.qty;
         }, 0)
       );
 
-      const isCredit = paymentMethod === 'Credit';
-      const debitCode = paymentMethod === 'Cash' ? '1000' : isCredit ? '1100' : '1010';
+      // Resolve payment status ('Paid' | 'Partial' | 'Unpaid') while preserving legacy Credit behavior
+      const resolvedStatus = paymentStatus || (paymentMethod === 'Credit' ? 'Unpaid' : 'Paid');
+      const isUnpaid = resolvedStatus === 'Unpaid';
+      const isPartial = resolvedStatus === 'Partial';
+      const amountPaid = isUnpaid
+        ? 0
+        : isPartial
+        ? round2(Math.min(Math.max(0, Number(amountPaidInput) || 0), roundedTotal))
+        : roundedTotal;
+      const balanceDue = round2(Math.max(0, roundedTotal - amountPaid));
+      const finalStatus = balanceDue <= 0 ? 'Paid' : amountPaid > 0 ? 'Partial' : 'Unpaid';
+      const effectiveMethod = finalStatus === 'Unpaid' ? 'Credit' : paymentMethod === 'Credit' ? 'Cash' : paymentMethod;
+      const cashOrBankCode = effectiveMethod === 'Cash' ? '1000' : '1010';
+
       const saleRecord = {
         id: invoiceNo,
         date: today,
         customerId: customer.id,
         customerName: customer.name,
         customerPhone: customer.phone || '',
+        customerEmail: customer.email || '',
         items: items.map((i) => ({ ...i })),
         subtotal: round2(subtotal),
         discount: round2(discount),
-        total: round2(total),
+        total: roundedTotal,
         totalCost,
-        paymentMethod,
-        amountPaid: isCredit ? 0 : round2(total),
-        balanceDue: isCredit ? round2(total) : 0,
-        status: isCredit ? 'Unpaid' : 'Paid',
-        payments: isCredit ? [] : [{ date: today, amount: round2(total), method: paymentMethod }],
+        paymentMethod: effectiveMethod,
+        amountPaid,
+        balanceDue,
+        status: finalStatus,
+        payments: amountPaid > 0 ? [{ date: today, amount: amountPaid, method: effectiveMethod }] : [],
       };
+
+      const journalLines = [];
+      if (amountPaid > 0) {
+        journalLines.push({ code: cashOrBankCode, debit: amountPaid, credit: 0 });
+      }
+      if (balanceDue > 0) {
+        journalLines.push({ code: '1100', debit: balanceDue, credit: 0 });
+      }
+      journalLines.push({ code: '4000', debit: 0, credit: roundedTotal });
+      if (totalCost > 0) {
+        journalLines.push({ code: '5000', debit: totalCost, credit: 0 });
+        journalLines.push({ code: '1200', debit: 0, credit: totalCost });
+      }
 
       const journalEntry = createJournalEntry({
         ref: invoiceNo,
         date: today,
-        module: 'POS',
-        description: `POS Sale (${paymentMethod}) — ${customer.name}`,
-        lines: [
-          { code: debitCode, debit: round2(total), credit: 0 },
-          { code: '4000', debit: 0, credit: round2(total) },
-          { code: '5000', debit: totalCost, credit: 0 },
-          { code: '1200', debit: 0, credit: totalCost },
-        ],
+        module: fromSalesInvoice ? 'Invoice' : 'POS',
+        description: `${fromSalesInvoice ? 'Sales Invoice' : 'POS Sale'} (${finalStatus} · ${effectiveMethod}) — ${customer.name}`,
+        lines: journalLines,
       });
 
       setData((prev) => ({
@@ -155,12 +205,12 @@ export default function App() {
         counters: { ...prev.counters, invoice: prev.counters.invoice + 1 },
       }));
 
-      setReceiptPayload({ type: 'invoice', doc: saleRecord });
-      showToast(`${invoiceNo} completed (${formatLKR(total)})`);
-      return true;
+      setReceiptPayload({ type: 'invoice', doc: saleRecord, justIssued: true });
+      showToast(`Invoice #${invoiceNo} issued! Ready to send or download PDF.`);
+      return saleRecord;
     } catch (err) {
       showToast(err.message || 'Could not complete sale', 'error');
-      return false;
+      return null;
     }
   };
 
@@ -173,6 +223,7 @@ export default function App() {
       customerId: customer.id,
       customerName: customer.name,
       customerPhone: customer.phone || '',
+      customerEmail: customer.email || '',
       items: items.map((i) => ({ ...i })),
       subtotal: round2(subtotal),
       discount: round2(discount),
@@ -201,6 +252,7 @@ export default function App() {
         id: quote.customerId,
         name: quote.customerName,
         phone: quote.customerPhone,
+        email: quote.customerEmail || '',
       },
       paymentMethod,
       quoteId,
@@ -597,6 +649,7 @@ export default function App() {
             onConvertQuote={handleConvertQuote}
             onDeleteQuote={handleDeleteQuote}
             onAddCustomer={handleAddCustomer}
+            onUpdateCustomerContact={handleUpdateCustomerContact}
             onSettleCredit={handleSettleCredit}
             onOpenReceipt={setReceiptPayload}
             showToast={showToast}
@@ -663,7 +716,12 @@ export default function App() {
       )}
 
       {/* Receipt / Quotation Modal */}
-      <ReceiptModal business={data.business} payload={receiptPayload} onClose={() => setReceiptPayload(null)} />
+      <ReceiptModal
+        business={data.business}
+        payload={receiptPayload}
+        onClose={() => setReceiptPayload(null)}
+        showToast={showToast}
+      />
 
       {/* Fixed Bottom Navigation Bar (Material 3) */}
       <nav

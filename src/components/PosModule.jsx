@@ -16,8 +16,12 @@ import {
   X,
   ArrowRightCircle,
   Receipt,
+  ReceiptText,
+  FileDown,
 } from 'lucide-react';
 import { formatLKR, getTodayISO } from '../data/initialData.js';
+import { exportInvoicePdf } from '../utils/invoicePdf.js';
+import SalesInvoiceModal from './SalesInvoiceModal.jsx';
 
 const PAYMENT_MODES = [
   { id: 'Cash', label: 'Cash', icon: Banknote },
@@ -35,6 +39,7 @@ export default function PosModule({
   onConvertQuote,
   onDeleteQuote,
   onAddCustomer,
+  onUpdateCustomerContact,
   onSettleCredit,
   onOpenReceipt,
   showToast,
@@ -48,7 +53,8 @@ export default function PosModule({
   const [showScanner, setShowScanner] = useState(false);
   const [scanInput, setScanInput] = useState('');
   const [showNewCustomer, setShowNewCustomer] = useState(false);
-  const [newCustomer, setNewCustomer] = useState({ name: '', phone: '' });
+  const [newCustomer, setNewCustomer] = useState({ name: '', phone: '', email: '' });
+  const [showSalesInvoice, setShowSalesInvoice] = useState(false);
   const [quotePaymentModes, setQuotePaymentModes] = useState({});
   const [settlementState, setSettlementState] = useState({});
 
@@ -185,12 +191,28 @@ export default function PosModule({
     const createdId = onAddCustomer({
       name: newCustomer.name.trim(),
       phone: newCustomer.phone.trim(),
+      email: newCustomer.email.trim(),
     });
     if (createdId) {
       setSelectedCustomerId(createdId);
     }
-    setNewCustomer({ name: '', phone: '' });
+    setNewCustomer({ name: '', phone: '', email: '' });
     setShowNewCustomer(false);
+  };
+
+  const handleQuickPdfExport = async (e, doc, isQuote = false) => {
+    e.stopPropagation();
+    try {
+      const result = await exportInvoicePdf(doc, data.business, { isQuote });
+      showToast(
+        result.mode === 'native-share'
+          ? `PDF ready to save or share: ${result.fileName}`
+          : `Downloaded ${result.fileName}`
+      );
+    } catch (err) {
+      console.error('Quick PDF export failed:', err);
+      showToast('Could not generate PDF. Open the invoice to print instead.', 'error');
+    }
   };
 
   const unpaidInvoices = data.sales.filter((s) => s.balanceDue > 0);
@@ -210,14 +232,24 @@ export default function PosModule({
           <h1 className="text-xl font-extrabold tracking-tight text-slate-900">POS &amp; Sales</h1>
           <p className="text-xs text-slate-500">Net LKR pricing · Non-VAT retail invoices</p>
         </div>
-        <button
-          id="btn-open-scanner"
-          type="button"
-          onClick={() => setShowScanner(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl text-xs font-bold transition"
-        >
-          <ScanBarcode className="w-4 h-4" /> SKU Scanner
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            id="btn-new-sales-invoice"
+            type="button"
+            onClick={() => setShowSalesInvoice(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white rounded-2xl text-xs font-extrabold shadow-sm transition"
+          >
+            <ReceiptText className="w-4 h-4" /> New Sales Invoice
+          </button>
+          <button
+            id="btn-open-scanner"
+            type="button"
+            onClick={() => setShowScanner(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl text-xs font-bold transition"
+          >
+            <ScanBarcode className="w-4 h-4" /> SKU Scanner
+          </button>
+        </div>
       </div>
 
       {/* Sub-navigation pills */}
@@ -407,6 +439,13 @@ export default function PosModule({
                     onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
                     className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
                   />
+                  <input
+                    type="email"
+                    placeholder="Email Address (optional)"
+                    value={newCustomer.email}
+                    onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })}
+                    className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
+                  />
                   <div className="flex gap-2">
                     <button type="submit" className="flex-1 py-1.5 bg-teal-700 text-white rounded-xl text-xs font-bold">
                       Save Customer
@@ -547,6 +586,16 @@ export default function PosModule({
                   <CheckCircle2 className="w-4 h-4" /> Complete Sale
                 </button>
               </div>
+              {cart.length > 0 && (
+                <button
+                  id="btn-cart-open-invoice"
+                  type="button"
+                  onClick={() => setShowSalesInvoice(true)}
+                  className="w-full py-2.5 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  <ReceiptText className="w-4 h-4" /> Open in Sales Invoice ({cart.length} item{cart.length === 1 ? '' : 's'})
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -742,18 +791,24 @@ export default function PosModule({
           ) : (
             <div className="divide-y divide-slate-100">
               {data.sales.map((inv) => (
-                <button
+                <div
                   key={inv.id}
-                  type="button"
-                  onClick={() => onOpenReceipt({ type: 'invoice', doc: inv })}
-                  className="w-full p-4 text-left hover:bg-slate-50 transition flex items-center justify-between gap-3"
+                  className="p-4 hover:bg-slate-50/70 transition flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
                 >
-                  <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenReceipt({ type: 'invoice', doc: inv })}
+                    className="min-w-0 flex-1 text-left"
+                  >
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-bold text-slate-900">{inv.id}</span>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          inv.balanceDue > 0 ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'
+                          inv.status === 'Partial'
+                            ? 'bg-amber-100 text-amber-800'
+                            : inv.balanceDue > 0
+                            ? 'bg-rose-50 text-rose-700'
+                            : 'bg-emerald-50 text-emerald-700'
                         }`}
                       >
                         {inv.status}
@@ -763,17 +818,53 @@ export default function PosModule({
                     <div className="text-[11px] text-slate-500">
                       {inv.date} {inv.date === getTodayISO() ? '(Today)' : ''} · {inv.paymentMethod}
                     </div>
+                  </button>
+
+                  <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+                    <div className="text-right">
+                      <div className="text-sm font-extrabold text-slate-900 tabular-nums">{formatLKR(inv.total)}</div>
+                      {Number(inv.balanceDue) > 0 && (
+                        <div className="text-[10px] font-bold text-rose-600 tabular-nums">
+                          Due {formatLKR(inv.balanceDue)}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      id={`btn-history-pdf-${inv.id}`}
+                      type="button"
+                      onClick={(e) => handleQuickPdfExport(e, inv, false)}
+                      className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition"
+                    >
+                      <FileDown className="w-3.5 h-3.5" /> Export PDF
+                    </button>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-sm font-extrabold text-slate-900 tabular-nums">{formatLKR(inv.total)}</div>
-                    <div className="text-[11px] text-teal-700 font-semibold">View / WhatsApp</div>
-                  </div>
-                </button>
+                </div>
               ))}
             </div>
           )}
         </div>
       )}
+
+      {/* SALES INVOICE MODAL */}
+      <SalesInvoiceModal
+        isOpen={showSalesInvoice}
+        data={data}
+        initialItems={cart}
+        initialDiscount={discountInput}
+        initialCustomerId={selectedCustomerId}
+        onClose={(didIssue) => {
+          setShowSalesInvoice(false);
+          if (didIssue) {
+            setCart([]);
+            setDiscountInput('');
+            setPaymentMethod('Cash');
+          }
+        }}
+        onAddCustomer={onAddCustomer}
+        onUpdateCustomerContact={onUpdateCustomerContact}
+        onIssueInvoice={onCompleteSale}
+        showToast={showToast}
+      />
 
       {/* BARCODE / SKU SCANNER MODAL */}
       {showScanner && (
